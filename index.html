@@ -223,6 +223,23 @@
 
     #wordListContent li { margin: 6px 0; }
 
+    /* 🔊 Speaker icon in Word List */
+    .speakBtn {
+      font-size: 1em;
+      padding: 2px 8px;
+      margin-left: 6px;
+      background: none;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      vertical-align: middle;
+      transition: transform 0.2s, background 0.2s;
+    }
+    .speakBtn:hover {
+      transform: scale(1.2);
+      background: #e8f0ff;
+    }
+
     @media (max-width: 480px) {
       #wordDisplay { font-size: 3.5em; }
       #hintDisplay { font-size: 0.9em; }
@@ -267,6 +284,55 @@
       for (let i = array.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         [array[i], array[j]] = [array[j], array[i]];
+      }
+    }
+
+    /* 🔊 Text-to-speech (Web Speech API) */
+    let englishVoice = null;
+
+    function pickEnglishVoice() {
+      if (!('speechSynthesis' in window)) return;
+      const voices = window.speechSynthesis.getVoices();
+      englishVoice =
+        voices.find(v => v.lang === 'en-US' && /google|samantha|natural|enhanced/i.test(v.name)) ||
+        voices.find(v => v.lang === 'en-US') ||
+        voices.find(v => v.lang && v.lang.startsWith('en')) ||
+        null;
+    }
+
+    if ('speechSynthesis' in window) {
+      pickEnglishVoice();
+      window.speechSynthesis.onvoiceschanged = pickEnglishVoice;
+    }
+
+    // Safari: must "unlock" speech inside a real tap/click, before any await/fetch
+    let speechUnlocked = false;
+    function unlockSpeech() {
+      if (speechUnlocked || !('speechSynthesis' in window)) return;
+      const u = new SpeechSynthesisUtterance(' ');
+      u.volume = 0;
+      window.speechSynthesis.speak(u);
+      speechUnlocked = true;
+    }
+
+    // Safari: keep a reference so the utterance isn't garbage-collected mid-speech
+    let currentUtterance = null;
+
+    function speakWord(text) {
+      if (!('speechSynthesis' in window) || !text) return;
+      const synth = window.speechSynthesis;
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'en-US';
+      if (englishVoice) utter.voice = englishVoice;
+      utter.rate = 0.9;
+      currentUtterance = utter;
+
+      // Safari: speak() right after cancel() can be silently dropped, so wait a moment
+      if (synth.speaking || synth.pending) {
+        synth.cancel();
+        setTimeout(() => synth.speak(utter), 80);
+      } else {
+        synth.speak(utter);
       }
     }
 
@@ -315,6 +381,7 @@
     }
 
     async function startReview() {
+      unlockSpeech();
       const checkboxes = document.querySelectorAll('#sheetList input:checked');
       selectedSheets = Array.from(checkboxes).map(cb => cb.value);
       if (selectedSheets.length === 0) return alert("Please select at least one lesson.");
@@ -351,6 +418,7 @@
     }
 
     async function openWordList() {
+      unlockSpeech();
       const checkboxes = document.querySelectorAll('#sheetList input:checked');
       selectedSheets = Array.from(checkboxes).map(cb => cb.value);
       if (selectedSheets.length === 0) return alert("Please select at least one lesson.");
@@ -367,7 +435,9 @@
             .map(row => ({ en: row[0], vn: row[2] }));
 
           wordListHTML += `<h3 style="margin-top:25px;margin-bottom:10px;color:#1e40af;background:rgba(240,247,255,0.9);padding:8px 12px;border-radius:6px;display:inline-block;">📘 ${sheet}</h3><ul>`;
-          wordListHTML += words.map(w => `<li><strong>${w.en}</strong> — ${w.vn}</li>`).join('');
+          wordListHTML += words.map(w =>
+            `<li><strong>${w.en}</strong><button class="speakBtn" title="Nghe phát âm" data-word="${encodeURIComponent(w.en)}">🔊</button> — ${w.vn}</li>`
+          ).join('');
           wordListHTML += "</ul>";
 
         } catch (err) {
@@ -381,6 +451,13 @@
       wordListContent.innerHTML = wordListHTML;
     }
 
+    // 🔊 Click on a speaker icon in the Word List
+    wordListContent.addEventListener('click', e => {
+      const btn = e.target.closest('.speakBtn');
+      if (!btn) return;
+      speakWord(decodeURIComponent(btn.dataset.word));
+    });
+
     function showWord() {
       hintDisplay.textContent = '';
       hintShown = false;
@@ -389,7 +466,9 @@
         document.getElementById('hintBtn').style.display = 'inline-block';
         document.getElementById('nextBtn').style.display = 'inline-block';
         document.getElementById('gameButtonRow').style.display = 'none';
+        speakWord(allWords[currentIndex].word); // 🔊 auto-read the new word
       } else {
+        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
         wordDisplay.textContent = '🎉 Done!';
         const listHTML = hintedWords.map(item =>
           `<li><strong>${item.word}</strong><br><em>Hint:</em> ${item.hint}<br><em>Meaning:</em> ${item.meaning}</li>`
@@ -419,6 +498,7 @@
     }
 
     function goHome() {
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
       reviewScreen.style.display = 'none';
       wordListScreen.style.display = 'none';
       selectorScreen.style.display = 'flex';
@@ -439,6 +519,3 @@
   </script>
 </body>
 </html>
-
-
-
